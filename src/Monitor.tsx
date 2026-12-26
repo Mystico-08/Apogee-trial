@@ -1,19 +1,15 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { Html, useGLTF } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { BufferGeometry, Group, HemisphereLight, MathUtils, Mesh, PerspectiveCamera, PointLight, SpotLight } from 'three'
-import gsap from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { Group, MathUtils, Mesh, PerspectiveCamera } from 'three'
 import Screen from './Screen'
-import { interiorStart, screenY, screenZ } from './rain'
-import { ambientControls, cameraControls, doorControls, doorwayControls, fillControls, screenGlowControls, spotControls } from './theatreScene'
-
-gsap.registerPlugin(ScrollTrigger)
-
-const monitorStopStart = 0.50
-const monitorStopEnd = 0.58
-const monitorSnapPoint = (monitorStopStart + monitorStopEnd) / 2
-const approachStart = 0.035
+import NextSceneScreen from './NextSceneScreen'
+import { interiorStart } from './rain'
+import { doorControls } from './theatreScene'
+import { updateCamera } from './cameraPath'
+import { splitMonitorGeometry } from './monitorGeometry'
+import { useRoomTravel } from './useRoomTravel'
+import { useRoomLights } from './useRoomLights'
 
 function setupShadows(model: Group) {
   model.traverse((object) => {
@@ -21,28 +17,6 @@ function setupShadows(model: Group) {
     object.receiveShadow = true
     object.castShadow = !object.name.endsWith('Light')
   })
-}
-
-// The model uses one mesh and texture atlas. The curved glass has its own UV island.
-function splitMonitorGeometry(source: BufferGeometry) {
-  const { position, uv } = source.attributes
-  const index = source.getIndex()!
-  const glassIndices: number[] = []
-  const casingIndices: number[] = []
-  for (let face = 0; face < index.count; face += 3) {
-    const i = index.getX(face)
-    const u = uv.getX(i)
-    const v = uv.getY(i)
-    const isGlass = u > 0.042 && u < 0.341 && v > 0.151 && v < 0.376 && position.getY(i) > -0.29
-    const indices = isGlass ? glassIndices : casingIndices
-    indices.push(i, index.getX(face + 1), index.getX(face + 2))
-  }
-  const casing = source.clone()
-  casing.setIndex(casingIndices)
-  const glass = new BufferGeometry()
-  glass.setAttribute('position', casing.getAttribute('position'))
-  glass.setIndex(glassIndices)
-  return { casing, glass }
 }
 
 function MonitorModel() {
@@ -58,92 +32,16 @@ function MonitorModel() {
   const group = useRef<Group>(null)
   const room = useRef<Group>(null)
   const casing = useRef<Mesh>(null)
-  const ambientLight = useRef<HemisphereLight>(null)
-  const ceilingLight = useRef<SpotLight>(null)
-  const fillLight = useRef<PointLight>(null)
-  const doorwayLight = useRef<PointLight>(null)
-  const screenLight = useRef<PointLight>(null)
-  const travel = useRef({ approach: 0, enter: 0, door: 0 })
+  const { ambientLight, ceilingLight, fillLight, doorwayLight, screenLight } = useRoomLights()
+  const travel = useRoomTravel()
   const rotation = useRef(0)
-
-  useLayoutEffect(() => {
-    const path = travel.current
-    const context = gsap.context(() => {
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      gsap.timeline({
-        scrollTrigger: {
-          trigger: '.page',
-          start: 'top top',
-          end: 'bottom bottom',
-          scrub: reducedMotion ? true : 0.55,
-          snap: {
-            snapTo: (progress) =>
-              progress >= monitorStopStart && progress <= monitorStopEnd ? monitorSnapPoint : progress,
-            inertia: false,
-            delay: 0.12,
-            duration: reducedMotion ? 0 : { min: 0.12, max: 0.25 },
-            ease: 'power1.out',
-          },
-        },
-      })
-        .to(path, { door: 1, duration: 0.12, ease: 'sine.out' }, 0)
-        .to(path, { approach: 1, duration: monitorStopStart - approachStart, ease: 'sine.inOut' }, approachStart)
-        .to(path, { enter: 1, duration: 1 - monitorStopEnd, ease: 'power1.in' }, monitorStopEnd)
-    })
-    return () => context.revert()
-  }, [])
 
   useFrame(({ camera }) => {
     if (!(camera instanceof PerspectiveCamera)) return
     const { approach, enter, door } = travel.current
-    const entryFov = MathUtils.clamp(64 / Math.min(aspect, 1), 64, 78)
-    const cameraSettings = cameraControls.value
-    const fov = MathUtils.lerp(entryFov, 40, approach) + cameraSettings.fovOffset
-    if (camera.fov !== fov) {
-      camera.fov = fov
-      camera.updateProjectionMatrix()
-    }
-    // The door is offset from the table. Clear the jamb before turning toward the CRT.
-    const doorway = 15.1 + MathUtils.clamp(1.8 / aspect, 2.55, 3.9)
-    const align = MathUtils.smoothstep(approach, 0.26, 1)
-    const halfHeight = Math.max(0.95, 0.85 / aspect)
-    const desk = Math.min(9, halfHeight / (0.76 * Math.tan(MathUtils.degToRad(20))))
-    const distance = desk * (1 - enter) ** 2 - 4 * enter ** 2
-    camera.position.set(
-      1.62 * (1 - align) + cameraSettings.offset.x,
-      1.44 * (1 - align) + screenY * MathUtils.smoothstep(enter, 0, 0.4) + cameraSettings.offset.y,
-      MathUtils.lerp(doorway, screenZ + distance, approach) + cameraSettings.offset.z,
-    )
-    if (approach < 1) {
-      camera.lookAt(cameraSettings.target.x, screenY * (1 - align) + cameraSettings.target.y, screenZ + cameraSettings.target.z)
-    } else {
-      camera.lookAt(camera.position.x + cameraSettings.target.x, camera.position.y + cameraSettings.target.y, camera.position.z - 1 + cameraSettings.target.z)
-    }
+    updateCamera(camera, aspect, approach, enter)
     const doorSettings = doorControls.value
     interior.nodes.Door.rotation.set(0, MathUtils.lerp(doorSettings.closedAngle, doorSettings.openAngle, door), 0)
-    const ambient = ambientControls.value
-    ambientLight.current!.intensity = ambient.intensity
-    ambientLight.current!.color.set(ambient.color)
-    ambientLight.current!.groundColor.set(ambient.groundColor)
-    const spot = spotControls.value
-    ceilingLight.current!.position.set(spot.position.x, spot.position.y, spot.position.z)
-    ceilingLight.current!.color.set(spot.color)
-    ceilingLight.current!.intensity = spot.intensity
-    ceilingLight.current!.angle = spot.angle
-    ceilingLight.current!.penumbra = spot.penumbra
-    const fill = fillControls.value
-    fillLight.current!.position.set(fill.position.x, fill.position.y, fill.position.z)
-    fillLight.current!.color.set(fill.color)
-    fillLight.current!.intensity = fill.intensity
-    const doorwayFill = doorwayControls.value
-    doorwayLight.current!.position.set(doorwayFill.position.x, doorwayFill.position.y, doorwayFill.position.z)
-    doorwayLight.current!.color.set(doorwayFill.color)
-    doorwayLight.current!.intensity = doorwayFill.intensity
-    doorwayLight.current!.distance = doorwayFill.distance
-    const screenGlow = screenGlowControls.value
-    screenLight.current!.position.set(screenGlow.position.x, screenGlow.position.y, screenGlow.position.z)
-    screenLight.current!.color.set(screenGlow.color)
-    screenLight.current!.intensity = screenGlow.intensity
     const turn = 1 - MathUtils.smoothstep(enter, 0, 0.3)
     group.current!.rotation.y = rotation.current * turn
     room.current!.visible = camera.position.z > interiorStart(aspect)
@@ -201,6 +99,7 @@ export default function Monitor() {
           <MonitorModel />
         </Suspense>
       </Canvas>
+      <NextSceneScreen />
     </section>
   )
 }

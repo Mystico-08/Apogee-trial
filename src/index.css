@@ -9,7 +9,7 @@ body {
 }
 
 .page {
-  height: 620svh;
+  height: 828svh;
 }
 
 .monitor-viewer {
@@ -17,9 +17,20 @@ body {
   top: 0;
   height: 100dvh;
   touch-action: pan-y pinch-zoom;
+  overflow: hidden;
 }
 
 .monitor-viewer [role='status'] {
   white-space: nowrap;
 }
 
+.next-scene-page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: #12091f;
+  visibility: hidden;
+  clip-path: circle(0% at 50% 50%);
+  will-change: clip-path;
+}
