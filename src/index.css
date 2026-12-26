@@ -1,0 +1,25 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #c6fbd7;
+  background: #080909;
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  height: 620svh;
+}
+
+.monitor-viewer {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  touch-action: pan-y pinch-zoom;
+}
+
+.monitor-viewer [role='status'] {
+  white-space: nowrap;
+}
+

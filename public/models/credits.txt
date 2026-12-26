@@ -1,0 +1,10 @@
+Interogation Room by denis_cliofas
+https://sketchfab.com/3d-models/interogation-room-213c8cede7c846b2822b998b9726bec5
+https://sketchfab.com/denis_cliofas
+
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+The GLB sourced through Objaverse has been adapted for this walkthrough.
+Changes include separating the door from its frame for animation, repositioning
+furniture and papers, removing props, adjusting materials and compressing textures.
